@@ -1,0 +1,4 @@
+# no reescribir finales de linea
+*            -text
+*.pdf        binary
+*.html       -text

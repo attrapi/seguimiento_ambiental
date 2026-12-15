@@ -2166,4 +2166,403 @@ render();
 })();
 </script>
 
+<script>
+/* ============================================================================
+   MÓDULO: segmentos de obra, consorcios y matriz de cumplimiento
+   Agregado el 10-dic-2026.
+
+   Por qué: el resolutivo impone la condicionante al proyecto completo, pero la
+   obra se ejecuta por paquetes y cada paquete tiene un consorcio distinto. Una
+   condicionante puede estar cumplida en un segmento y sin ingresar en otro, y
+   el modelo proyecto > trámite > obligación no podía expresarlo.
+
+   Origen de los datos: hoja de cálculo "SEGUIMIENTO SGOI -A" (Drive), leída el
+   10-dic-2026. Los estados se derivaron del TEXTO de cada celda; la hoja además
+   usa color como estado y ese color todavía no está incorporado.
+   ============================================================================ */
+(function(){
+"use strict";
+
+/* ---------- estados de una celda de la matriz ---------- */
+const ESTADOS=[
+  {id:"cumplida", nom:"Cumplida con acuse",    sev:"ok",   desc:"Hay acuse de entrega ante la autoridad."},
+  {id:"avance",   nom:"Con avance registrado", sev:"warn", desc:"Hay actividad anotada, sin acuse todavía."},
+  {id:"proceso",  nom:"En proceso",            sev:"warn", desc:"Declarado en proceso o en revisión."},
+  {id:"no_ing",   nom:"No ingresado",          sev:"crit", desc:"Marcado expresamente como no ingresado."},
+  {id:"no_aplica",nom:"No aplica",             sev:"none", desc:"El segmento no está sujeto a esta obligación."},
+  {id:"conoc",    nom:"De conocimiento",       sev:"none", desc:"Obligación de observancia, sin entregable propio."},
+  {id:"sin",      nom:"Sin dato",              sev:"none", desc:"Nadie ha capturado el estado."}
+];
+const EST=Object.fromEntries(ESTADOS.map(e=>[e.id,e]));
+const COD={c:"cumplida",a:"avance",p:"proceso",x:"no_ing",n:"no_aplica",k:"conoc",".":"sin"};
+
+/* ---------- segmentos: las columnas de la hoja ---------- */
+const SEG_SEED=[
+  /* Monterrey – Nuevo Laredo · MIA SRA/DGIRA/DG-07203-25 */
+  {id:"sg-mtynl-1",tramite_id:"tr-mia",orden:1,nombre:"S15-B",           consorcio:"ICA B",     cadenamiento:"128+704 al 159+351"},
+  {id:"sg-mtynl-2",tramite_id:"tr-mia",orden:2,nombre:"16-17",           consorcio:"ICA",       cadenamiento:"159+351 al 259+400"},
+  {id:"sg-mtynl-3",tramite_id:"tr-mia",orden:3,nombre:"18-20",           consorcio:"GAMI",      cadenamiento:"259+400 al 395+880"},
+  {id:"sg-mtynl-4",tramite_id:"tr-mia",orden:4,nombre:"Estaciones Norte",consorcio:"CALZADA",   cadenamiento:"Monterrey Centro, Monterrey Las Torres, Bustamante, Lampazos de Naranjo"},
+  {id:"sg-mtynl-5",tramite_id:"tr-mia",orden:5,nombre:"Ed. Auxiliares",  consorcio:"RECOVI",    cadenamiento:"ZI Las Torres, BM Salinas Victoria, ZICA Nuevo Laredo"},
+  /* Saltillo – Monterrey · MIA SRA/DGIRA/DG-09158-25 */
+  {id:"sg-salmty-1",tramite_id:"tr-saltmty-mia",orden:1,nombre:"S 13-14",        consorcio:"CICSA",      cadenamiento:"2+020 al 87+711"},
+  {id:"sg-salmty-2",tramite_id:"tr-saltmty-mia",orden:2,nombre:"S-15 A1",        consorcio:"RECAL-GAMI", cadenamiento:"9+020 al 15+000"},
+  {id:"sg-salmty-3",tramite_id:"tr-saltmty-mia",orden:3,nombre:"S15-A2",         consorcio:"RECAL-GAMI", cadenamiento:"110+645 al 119+500"},
+  {id:"sg-salmty-4",tramite_id:"tr-saltmty-mia",orden:4,nombre:"Estaciones Sur", consorcio:"RECOVI",     cadenamiento:"Derramadero, Saltillo, Ramos Arizpe, García"},
+  {id:"sg-salmty-5",tramite_id:"tr-saltmty-mia",orden:5,nombre:"Ed. Auxiliares", consorcio:"RECOVI",     cadenamiento:""},
+  /* Querétaro – Irapuato · MIA SRA/DGIRA/DG-05286-25 */
+  {id:"sg-qroira-1",tramite_id:"tr-qroira-mia",orden:1,nombre:"Tramo I",  consorcio:"",            cadenamiento:"0+000 - 6+000"},
+  {id:"sg-qroira-2",tramite_id:"tr-qroira-mia",orden:2,nombre:"Tramo II", consorcio:"",            cadenamiento:"6+000 - 36+300"},
+  {id:"sg-qroira-3",tramite_id:"tr-qroira-mia",orden:3,nombre:"Tramo III y estaciones",consorcio:"RECAL-GAMI",cadenamiento:"36+300 - 107+000 · Apaseo el Grande, Celaya, Villagrán, Salamanca, Irapuato"},
+  {id:"sg-qroira-4",tramite_id:"tr-qroira-mia",orden:4,nombre:"Tramo IV", consorcio:"RECOVI",      cadenamiento:"107+000 - 188+200 y edificaciones auxiliares"}
+];
+
+/* ---------- condicionantes del resolutivo de Querétaro – Irapuato ----------
+   La plataforma no las tenía: los oficios cargados eran las modificaciones,
+   no la resolución de fondo. Transcritas de la hoja SGOI-A. */
+const COND_SEED=[
+ {id:"c-qroira-ra-1",tramite_id:"tr-qroira-mia",origen:"Resolutivo DG-05286-25",numero:"1",considerando:"—",tema:"Administrativo",
+  medida:"I. Cumplimiento de las medidas de mitigación propuestas en la MIA. II. Acatar lo establecido en la LGEEPA, su REIA y las NOM, así como las medidas que la DGIRA requiere sean complementadas.",
+  tipo_plazo:"sin_plazo",nota_plazo:"De conocimiento",etapa:"Preparación y construcción"},
+ {id:"c-qroira-ra-2",tramite_id:"tr-qroira-mia",origen:"Resolutivo DG-05286-25",numero:"2",considerando:"—",tema:"Social",
+  medida:"Consulta a la comunidad indígena denominada Suchitlán, del pueblo Otomí. Establecer los mecanismos de coordinación con el INPI y con la UCPAST, o presentar un documento en el que ATTRAPI, en coordinación con el INPI y la UCPAST, señale que la consulta no procede en virtud de las características de la comunidad o de los resultados obtenidos.",
+  tipo_plazo:"sin_plazo",nota_plazo:"Sin plazo anotado en la hoja de seguimiento",etapa:"Preparación y construcción"},
+ {id:"c-qroira-ra-3",tramite_id:"tr-qroira-mia",origen:"Resolutivo DG-05286-25",numero:"3",considerando:"—",tema:"Garantía",
+  medida:"Estudio Técnico Económico y póliza de garantía.",
+  tipo_plazo:"sin_plazo",nota_plazo:"Verificar el plazo en el resolutivo: la hoja no lo anota",etapa:"Preparación y construcción"},
+ {id:"c-qroira-ra-4",tramite_id:"tr-qroira-mia",origen:"Resolutivo DG-05286-25",numero:"4",considerando:"—",tema:"Fauna",
+  medida:"Programa de fauna. a) Adecuación de obras de drenaje como pasos de fauna, monitoreo y mantenimiento por especie. b) Medidas de adecuación de las 13 obras de drenaje identificadas como pasos de fauna, con monitoreo y mantenimiento. Estudio prospectivo de identificación de áreas de cruce de fauna ante la DGIRA, para determinar si los 13 pasos son suficientes (pág. 160).",
+  tipo_plazo:"sin_plazo",nota_plazo:"3 meses según la hoja de seguimiento; falta confirmar desde qué fecha corre",etapa:"Preparación y construcción"},
+ {id:"c-qroira-ra-5",tramite_id:"tr-qroira-mia",origen:"Resolutivo DG-05286-25",numero:"5",considerando:"—",tema:"Informes",
+  medida:"Programa de Vigilancia Ambiental (PVA).",
+  tipo_plazo:"sin_plazo",nota_plazo:"Verificar el plazo en el resolutivo: la hoja no lo anota",etapa:"Preparación y construcción"},
+ {id:"c-qroira-ra-6",tramite_id:"tr-qroira-mia",origen:"Resolutivo DG-05286-25",numero:"6",considerando:"8 y 14",tema:"Compensación",
+  medida:"Actividades compensatorias de restauración: adherirse al PNRA, enfocadas en 1) Restauración forestal, ribereña y saneamiento del Río Querétaro, Río Huimilpan y dren; 2) Restauración forestal del Bosque La Primavera (Área de Protección de Flora y Fauna); 3) Restauración ambiental del sitio Ex unidad industrial Fertimex (Tekchem), Salamanca, Guanajuato.",
+  tipo_plazo:"sin_plazo",nota_plazo:"Verificar el plazo en el resolutivo: la hoja no lo anota",etapa:"Preparación y construcción"}
+];
+
+/* ---------- la matriz: una letra por segmento, en orden ----------
+   c cumplida · a avance · p en proceso · x no ingresado · n no aplica
+   k de conocimiento · . sin dato                                        */
+const MATRIZ={
+  "tr-mia":{          c1:"aaaa.", c2:"apap.", c3:"ccc..", c4:"caapa", c5:"aaa..",
+                      c6:"paa..", c7:"paa..", c8:"paa..", c9:"nnn.." },
+  "tr-saltmty-mia":{  "c-saltmty-01":"c....", "c-saltmty-02":"ppp..", "c-saltmty-03":"caaaa",
+                      "c-saltmty-04":"caaca", "c-saltmty-05":"p....", "c-saltmty-06":"pppp.",
+                      "c-saltmty-07":"pxxxx", "c-saltmty-08":"pxxxx", "c-saltmty-09":"nnnxx" },
+  "tr-qroira-mia":{   "c-qroira-ra-1":"kkkk", "c-qroira-ra-2":"cccc", "c-qroira-ra-3":"aaaa",
+                      "c-qroira-ra-4":"....", "c-qroira-ra-5":"....", "c-qroira-ra-6":"...." }
+};
+const FUENTE="Hoja SEGUIMIENTO SGOI-A, leída el 10-dic-2026. Estado derivado del texto de la celda.";
+
+function avancesSemilla(){
+  const out=[];
+  for(const trId in MATRIZ){
+    const segs=SEG_SEED.filter(s=>s.tramite_id===trId).sort((a,b)=>a.orden-b.orden);
+    for(const cid in MATRIZ[trId]){
+      const letras=MATRIZ[trId][cid];
+      segs.forEach((s,i)=>{
+        const e=COD[letras[i]||"."]; if(!e||e==="sin") return;
+        out.push({id:"av-"+cid+"-"+s.orden, cond_id:cid, segmento_id:s.id, estado:e, nota:"", fecha:"", fuente:FUENTE});
+      });
+    }
+  }
+  return out;
+}
+const AV_SEED=avancesSemilla();
+
+/* ---------- catálogo de consorcios ---------- */
+const CONSORCIOS=[...new Set(SEG_SEED.map(s=>s.consorcio).filter(Boolean))];
+
+/* ============================ ESTADO Y DATOS ============================ */
+let MAT_TR=null;
+if(!DATA.segmentos) DATA.segmentos=SEG_SEED.map(x=>({...x}));
+if(!DATA.avances)   DATA.avances  =AV_SEED.map(x=>({...x}));
+for(const c of COND_SEED) if(!DATA.condicionantes.some(x=>x.id===c.id)) DATA.condicionantes.push({...c});
+
+CAT_DEFAULT.consorcios=CONSORCIOS.map(n=>({id:"cs-"+n.toLowerCase().replace(/[^a-z0-9]+/g,"-"),nom:n,activo:true}));
+CAT_DEF.push({k:"consorcios",tit:"Consorcios y contratistas",
+  desc:"Quién ejecuta cada segmento de obra. Se usa en la matriz de cumplimiento por segmento.",
+  campos:[{k:"nom",l:"Nombre"}],
+  uso:it=>DATA.segmentos.filter(s=>s.consorcio===it.nom).length, usoTxt:"segmento", propaga:null});
+aplicarCatalogos();
+
+const segsDe   = trId => DATA.segmentos.filter(s=>s.tramite_id===trId).sort((a,b)=>(a.orden||0)-(b.orden||0));
+const avanceDe = (cid,sid) => DATA.avances.find(a=>a.cond_id===cid&&a.segmento_id===sid);
+const trConSeg = () => DATA.tramites.filter(t=>DATA.segmentos.some(s=>s.tramite_id===t.id));
+
+/* ============================ VISTA: MATRIZ ============================ */
+function chip(e){ const x=EST[e]||EST.sin; return `<span class="pill p-${x.sev}"><s></s>${esc(x.nom)}</span>`; }
+
+function vMatriz(){
+  const lista=trConSeg();
+  if(!lista.length) return `<div class="empty" style="padding:60px">Ningún trámite tiene segmentos de obra registrados.</div>`;
+  if(!MAT_TR || !lista.some(t=>t.id===MAT_TR)) MAT_TR=lista[0].id;
+  const tr=byId(DATA.tramites,MAT_TR), pr=byId(DATA.proyectos,tr.proyecto_id);
+  const segs=segsDe(MAT_TR);
+  const conds=DATA.condicionantes.filter(c=>c.tramite_id===MAT_TR);
+
+  const cuenta={}; ESTADOS.forEach(e=>cuenta[e.id]=0);
+  conds.forEach(c=>segs.forEach(s=>{ const a=avanceDe(c.id,s.id); cuenta[a?a.estado:"sin"]++; }));
+  const total=conds.length*segs.length||1;
+
+  const colSev=s=>{
+    const v=conds.map(c=>{const a=avanceDe(c.id,s.id);return a?a.estado:"sin";});
+    if(v.some(x=>x==="no_ing")) return "crit";
+    if(v.some(x=>x==="proceso"||x==="avance")) return "warn";
+    if(v.length&&v.every(x=>x==="cumplida"||x==="no_aplica"||x==="conoc")) return "ok";
+    return "none";
+  };
+
+  const encabezado=segs.map(s=>`<th style="min-width:150px">
+      <div style="font-size:12px;font-weight:600;color:var(--ink);text-transform:none;letter-spacing:0">${esc(s.nombre)}</div>
+      ${s.consorcio?`<div style="margin-top:3px"><span class="tag">${esc(s.consorcio)}</span></div>`:""}
+      <div class="hint" style="margin:3px 0 0;text-transform:none;letter-spacing:0;white-space:normal">${esc(s.cadenamiento||"—")}</div>
+      <div style="margin-top:5px;height:3px;border-radius:2px;background:${colSev(s)==="none"?"var(--line-2)":"var(--"+colSev(s)+")"}"></div>
+    </th>`).join("");
+
+  const filas=conds.map(c=>{
+    const celdas=segs.map(s=>{
+      const a=avanceDe(c.id,s.id), e=a?a.estado:"sin";
+      return `<td class="click" data-av-cond="${esc(c.id)}" data-av-seg="${esc(s.id)}" style="cursor:pointer">
+        ${chip(e)}${a&&a.nota?`<div class="hint" style="margin-top:3px">${esc(a.nota).slice(0,90)}</div>`:""}</td>`;
+    }).join("");
+    return `<tr>
+      <td style="max-width:360px"><span class="tag">${esc(c.origen)}${c.numero&&c.numero!=="—"?" · "+esc(c.numero):""}</span>
+        <div style="margin-top:4px">${esc(c.medida).slice(0,170)}${c.medida.length>170?"…":""}</div>
+        <div class="hint">${esc(c.tema||"")}</div></td>${celdas}</tr>`;
+  }).join("");
+
+  return `
+  <h1>Matriz de cumplimiento por segmento</h1>
+  <p class="sub">El resolutivo obliga al proyecto completo, pero la obra va por paquetes y cada uno tiene su consorcio. Aquí cada celda es una obligación en un segmento: puede estar cumplida en uno y sin ingresar en otro.</p>
+  <div class="warnbar">Los estados se dedujeron del texto de la hoja SGOI-A. La hoja además usa color como estado y ese color todavía no está incorporado: confírmalos antes de reportar.</div>
+  <div class="kpis">
+    <div class="kpi crit"><div class="n">${cuenta.no_ing}</div><div class="l">No ingresadas</div></div>
+    <div class="kpi warn"><div class="n">${cuenta.proceso+cuenta.avance}</div><div class="l">En proceso o con avance</div></div>
+    <div class="kpi ok"><div class="n">${cuenta.cumplida}</div><div class="l">Cumplidas con acuse</div></div>
+    <div class="kpi"><div class="n">${cuenta.sin}</div><div class="l">Sin dato · de ${total} celdas</div></div>
+  </div>
+  <div class="panel">
+    <div class="panel-h">
+      <div><h3>${esc(pr?clavePr(pr):"")} · ${esc(tr.tipo)} ${esc((tr.oficio||"").replace("SRA/DGIRA/",""))}</h3>
+        <div class="hint" style="margin:2px 0 0">${conds.length} obligaciones × ${segs.length} segmentos</div></div>
+      <div style="display:flex;gap:10px;align-items:center">
+        <select id="matTr" style="width:auto;min-width:230px">${lista.map(t=>{const p=byId(DATA.proyectos,t.proyecto_id);
+          return `<option value="${esc(t.id)}" ${t.id===MAT_TR?"selected":""}>${esc(p?clavePr(p):"")} · ${esc(t.tipo)}</option>`;}).join("")}</select>
+        <button class="btn sm pri" data-seg-nuevo="1">+ Segmento</button>
+      </div></div>
+    <div class="tw"><table style="min-width:900px">
+      <thead><tr><th style="min-width:300px">Obligación</th>${encabezado}</tr></thead>
+      <tbody>${filas||`<tr><td colspan="${segs.length+1}" class="empty">Este trámite no tiene obligaciones capturadas.</td></tr>`}</tbody>
+    </table></div>
+    <div class="legend">${ESTADOS.map(e=>`<span><i style="background:${e.sev==="none"?"var(--line-2)":"var(--"+e.sev+")"}"></i>${esc(e.nom)}</span>`).join("")}</div>
+  </div>
+  <h2>Segmentos de este trámite</h2>
+  <div class="panel"><div class="tw"><table>
+    <thead><tr><th>Segmento</th><th>Consorcio</th><th>Cadenamiento</th><th></th></tr></thead>
+    <tbody>${segs.map(s=>`<tr><td><b>${esc(s.nombre)}</b></td><td><span class="tag">${esc(s.consorcio||"—")}</span></td>
+      <td>${esc(s.cadenamiento||"—")}</td>
+      <td style="text-align:right"><div class="row-actions" style="justify-content:flex-end">
+        <button class="btn sm" data-seg-edit="${esc(s.id)}">Editar</button>
+        <button class="btn sm peligro" data-seg-del="${esc(s.id)}" data-confirmar="¿Eliminar?">Eliminar</button></div></td></tr>`).join("")
+      ||`<tr><td colspan="4" class="empty">Sin segmentos.</td></tr>`}</tbody>
+  </table></div></div>`;
+}
+
+/* ============================ FORMULARIOS ============================ */
+function formAvance(cid,sid){
+  const c=byId(DATA.condicionantes,cid), s=byId(DATA.segmentos,sid);
+  const a=avanceDe(cid,sid)||{id:uid("av"),cond_id:cid,segmento_id:sid,estado:"sin",nota:"",fecha:""};
+  modal(`${s.nombre} · ${c.origen}${c.numero&&c.numero!=="—"?" "+c.numero:""}`,`
+    <p class="hint" style="margin:0 0 12px">${esc(c.medida).slice(0,320)}${c.medida.length>320?"…":""}</p>
+    <div class="facts" style="grid-template-columns:1fr">
+      <div class="fact"><b>Segmento</b><span>${esc(s.nombre)}${s.cadenamiento?" · "+esc(s.cadenamiento):""}</span></div>
+      <div class="fact"><b>Consorcio</b><span>${esc(s.consorcio||"—")}</span></div>
+    </div>
+    <div class="field" style="margin-top:14px"><label>Estado en este segmento</label>
+      <select id="av_est">${ESTADOS.map(e=>`<option value="${e.id}" ${a.estado===e.id?"selected":""}>${e.nom} — ${e.desc}</option>`).join("")}</select></div>
+    <div class="grid2">
+      <div class="field"><label>Fecha del último movimiento</label><input id="av_fecha" type="date" value="${esc(a.fecha||"")}"></div>
+    </div>
+    <div class="field"><label>Nota</label><textarea id="av_nota">${esc(a.nota||"")}</textarea>
+      <div class="hint">Oficio, acuse, quién lo tiene o qué falta.</div></div>
+    ${a.fuente?`<p class="hint">Origen del dato: ${esc(a.fuente)}</p>`:""}
+  `,()=>{
+    save("avances",{id:a.id,cond_id:cid,segmento_id:sid,estado:val("av_est"),
+      fecha:val("av_fecha"),nota:val("av_nota"),fuente:a.fuente||"Capturado en la plataforma"});
+    closeModal();
+  });
+}
+
+function formSegmento(s){
+  const nuevo=!s;
+  s=s||{id:uid("sg"),tramite_id:MAT_TR,nombre:"",consorcio:"",cadenamiento:"",orden:(segsDe(MAT_TR).length+1)};
+  const lista=DATA.tramites.filter(t=>t.proyecto_id);
+  modal(nuevo?"Nuevo segmento de obra":"Editar segmento",`
+    <div class="field"><label>Trámite al que pertenece</label>
+      <select id="sg_tr">${lista.map(t=>{const p=byId(DATA.proyectos,t.proyecto_id);
+        return `<option value="${esc(t.id)}" ${t.id===s.tramite_id?"selected":""}>${esc(p?clavePr(p):"")} · ${esc(t.tipo)} ${esc((t.oficio||"").replace("SRA/DGIRA/",""))}</option>`;}).join("")}</select></div>
+    <div class="grid2">
+      <div class="field"><label>Nombre del segmento</label><input id="sg_nom" value="${esc(s.nombre)}" placeholder="S15-B"></div>
+      <div class="field"><label>Consorcio</label><input id="sg_cons" list="dl_cons" value="${esc(s.consorcio)}">${sugerencias("dl_cons",nombres("consorcios"))}</div>
+    </div>
+    <div class="grid2">
+      <div class="field"><label>Cadenamiento o alcance</label><input id="sg_cad" value="${esc(s.cadenamiento)}" placeholder="128+704 al 159+351"></div>
+      <div class="field"><label>Orden en la tabla</label><input id="sg_ord" type="number" value="${esc(s.orden||1)}"></div>
+    </div>
+    <div id="sgErr" class="wz-err hidden"></div>
+  `,()=>{
+    if(!val("sg_nom").trim()){ const e=document.getElementById("sgErr"); e.textContent="Falta el nombre del segmento."; e.classList.remove("hidden"); return; }
+    save("segmentos",{id:s.id,tramite_id:val("sg_tr"),nombre:val("sg_nom").trim(),consorcio:val("sg_cons").trim(),
+      cadenamiento:val("sg_cad").trim(),orden:parseInt(val("sg_ord"))||1});
+    MAT_TR=val("sg_tr"); closeModal();
+  },nuevo?"":`<button class="btn peligro" data-seg-del="${esc(s.id)}" data-confirmar="¿Eliminar el segmento?" style="margin-right:auto">Eliminar</button>`);
+}
+
+/* ============================ EVENTOS ============================ */
+document.addEventListener("click",e=>{
+  const t=e.target.closest("[data-av-cond],[data-seg-nuevo],[data-seg-edit],[data-seg-del]");
+  if(!t) return; const d=t.dataset;
+  if(d.avCond){ formAvance(d.avCond,d.avSeg); return; }
+  if(d.segNuevo!==undefined){ formSegmento(null); return; }
+  if(d.segEdit){ formSegmento(byId(DATA.segmentos,d.segEdit)); return; }
+  if(d.segDel){
+    const n=DATA.avances.filter(a=>a.segmento_id===d.segDel).length;
+    DATA.avances.filter(a=>a.segmento_id===d.segDel).forEach(a=>remove("avances",a.id));
+    remove("segmentos",d.segDel); closeModal();
+    flash("Segmento eliminado"+(n?" junto con "+n+" celda"+(n===1?"":"s")+" de la matriz.":"."));
+  }
+});
+document.addEventListener("change",e=>{ if(e.target&&e.target.id==="matTr"){ MAT_TR=e.target.value; render(); } });
+
+/* ============================ ENGANCHE CON LA APLICACIÓN ============================ */
+TABS.splice(5,0,["matriz","Matriz"]);
+
+const _render=render;
+render=function(){
+  if(TAB!=="matriz") return _render();
+  renderTabs();
+  if(MAP){ MAP.remove(); MAP=null; }
+  const v=document.getElementById("view");
+  v.classList.remove("full");
+  v.innerHTML=vMatriz();
+};
+
+const _loadAll=loadAll;
+loadAll=async function(){
+  await _loadAll();
+  if(!db) return;
+  try{
+    const [sg,av]=await Promise.all([db.collection("segmentos").get(),db.collection("avances").get()]);
+    let S=sg.docs.map(d=>({id:d.id,...d.data()})), A=av.docs.map(d=>({id:d.id,...d.data()}));
+    if(!S.length){ for(const x of SEG_SEED){ const {id,...b}=x; await db.collection("segmentos").doc(id).set(b); } S=SEG_SEED.map(x=>({...x})); }
+    if(!A.length){ for(const x of AV_SEED){ const {id,...b}=x; await db.collection("avances").doc(id).set(b); } A=AV_SEED.map(x=>({...x})); }
+    for(const c of COND_SEED){ const y=await db.collection("condicionantes").doc(c.id).get();
+      if(!y.exists){ const {id,...b}=c; await db.collection("condicionantes").doc(id).set(b); DATA.condicionantes.push({...c}); } }
+    DATA.segmentos=S; DATA.avances=A;
+  }catch(e){ console.warn("segmentos",e); }
+};
+
+window.__SEG={ESTADOS,SEG_SEED,AV_SEED,COND_SEED,segsDe,avanceDe,vMatriz};
+render();
+})();
+</script>
+
+<script>
+/* ===== Resolutivos en PDF ================================================
+   Enlaza cada tramite con el PDF de su resolutivo, tal como esta guardado en
+   las carpetas junto a este archivo. Funciona igual abierto en local que
+   publicado en GitHub Pages, porque las rutas son relativas.
+   Bloque independiente: borrarlo no afecta al resto de la aplicacion.
+   ======================================================================== */
+(function(){
+  "use strict";
+  var
+RES = {
+  "tr-aifa-mia": {
+    "f": "AIFA. Pachuca/Copia de SRA DGIRA DG 01711 25 Resolutivo A-Pachuca 2 (1).pdf",
+    "mb": 5.2
+  },
+  "tr-cdmxqro-mia": {
+    "f": "CDMX-Querétaro/Anexo 1 Resolutivo MIA-R CDMX-Querétaro (1).pdf",
+    "mb": 38.5,
+    "nota": "Solo el Anexo 1, no el resolutivo completo"
+  },
+  "tr-exe": {
+    "f": "Saltillo - Nuevo Laredo/EXENCIÓN SEG 15/SRA-DGIRA-DG-05023-25_aut_exención 1.pdf",
+    "mb": 18.4
+  },
+  "tr-mia": {
+    "f": "Saltillo - Nuevo Laredo/MIA 15 -20/SRA_DGIRA_DG-07203-25_RESOL_ADHOC (1).pdf",
+    "mb": 15.1
+  },
+  "tr-mtynl-mod1": {
+    "f": "Saltillo - Nuevo Laredo/Edif. Aux MTY - NL (SEG 16 y 17)/SRA_DGIRA_DG-06337-26.pdf",
+    "mb": 10.5
+  },
+  "tr-qroira-mod1": {
+    "f": "Querétaro - Irapuato/Tramo I/SRA_DGIRA_DG-02450-26.pdf",
+    "mb": 25.8
+  },
+  "tr-qroira-mod2": {
+    "f": "Querétaro - Irapuato/Tramo II/SRA_DGIRA_DG-03308-26 pdf.pdf",
+    "mb": 12.3
+  },
+  "tr-qroira-mod3": {
+    "f": "Querétaro - Irapuato/Edificios Auxiliares/SRADGIRADG-05491-26.pdf",
+    "mb": 8.4
+  },
+  "tr-qroira-mod4": {
+    "f": "Querétaro - Irapuato/Estaciones/SRADGIRADG-05697-26.pdf",
+    "mb": 9.3
+  },
+  "tr-saltmty-mia": {
+    "f": "Saltillo - Nuevo Laredo/MIA 13-14/SRA_DGIRA_DG-09158-25 (6).pdf",
+    "mb": 22.8
+  },
+  "tr-saltmty-mod1": {
+    "f": "Saltillo - Nuevo Laredo/Edif. Aux Saltillo - NL (SEG 13 y 14)/DGIRA-DG-05625-26.pdf",
+    "mb": 16.5
+  }
+};
+  function href(p){ return p.split("/").map(encodeURIComponent).join("/"); }
+
+  function enlace(tid){
+    var r = RES[tid];
+    if(!r){
+      var s = document.createElement("span");
+      s.className = "hint";
+      s.style.cssText = "margin:0;align-self:center";
+      s.textContent = "Resolutivo no esta en la carpeta";
+      return s;
+    }
+    var a = document.createElement("a");
+    a.className = "btn";
+    a.href = href(r.f);
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = "Resolutivo PDF \u00b7 " + r.mb + " MB";
+    a.title = (r.nota ? r.nota + ". " : "") + r.f;
+    if(r.nota) a.style.cssText = "border-style:dashed";
+    return a;
+  }
+
+  function pintar(){
+    var head = document.querySelector(".tr-head .row-actions");
+    if(!head || head.querySelector("[data-resol]")) return;
+    var ref = head.querySelector("[data-edit-tr]");
+    if(!ref) return;
+    var el = enlace(ref.getAttribute("data-edit-tr"));
+    el.setAttribute("data-resol", "1");
+    head.insertBefore(el, head.firstChild);
+  }
+
+  if(typeof render !== "function"){ console.warn("resolutivos: sin render"); return; }
+  var _r = render;
+  render = function(){ var x = _r.apply(this, arguments); try{ pintar(); }catch(e){ console.warn("resolutivos", e); } return x; };
+  try{ pintar(); }catch(e){}
+})();
+
+</script>
 </body></html>
