@@ -2449,10 +2449,14 @@ render=function(){
   v.innerHTML=vMatriz();
 };
 
-const _loadAll=loadAll;
-loadAll=async function(){
-  await _loadAll();
-  if(!db) return;
+/* Ojo: el arranque de la pagina puede llamar a loadAll() ANTES de que este
+   bloque exista (las promesas del guardado local se resuelven en microtareas,
+   o sea antes de que el navegador analice los <script> siguientes). Por eso la
+   carga de segmentos vive en su propia funcion y ademas se dispara sola en
+   cuanto hay base de datos; si no, la matriz se queda con los datos de
+   arranque en memoria y los cambios se pierden al recargar. */
+async function cargarSegmentos(){
+  if(!db) return false;
   try{
     const [sg,av]=await Promise.all([db.collection("segmentos").get(),db.collection("avances").get()]);
     let S=sg.docs.map(d=>({id:d.id,...d.data()})), A=av.docs.map(d=>({id:d.id,...d.data()}));
@@ -2461,8 +2465,17 @@ loadAll=async function(){
     for(const c of COND_SEED){ const y=await db.collection("condicionantes").doc(c.id).get();
       if(!y.exists){ const {id,...b}=c; await db.collection("condicionantes").doc(id).set(b); DATA.condicionantes.push({...c}); } }
     DATA.segmentos=S; DATA.avances=A;
-  }catch(e){ console.warn("segmentos",e); }
-};
+    return true;
+  }catch(e){ console.warn("segmentos",e); return false; }
+}
+
+const _loadAll=loadAll;
+loadAll=async function(){ await _loadAll(); await cargarSegmentos(); };
+
+(async function(){
+  for(let i=0;i<60 && !db;i++) await new Promise(r=>setTimeout(r,50));
+  if(await cargarSegmentos()) render();
+})();
 
 window.__SEG={ESTADOS,SEG_SEED,AV_SEED,COND_SEED,segsDe,avanceDe,vMatriz};
 render();
@@ -2623,13 +2636,140 @@ RES = {
       var img = new Image();
       function falla(){ MAP_TILES = false; var e = document.getElementById("mapnota"); if(e) e.hidden = false; }
       img.onload  = function(){
-        if(img.naturalWidth > 0){ MAP_TILES = true; if(typeof TAB !== "undefined" && TAB === "mapa") render(); }
+        if(img.naturalWidth > 0){ MAP_TILES = true; if(document.getElementById("mapa")) render(); }
         else falla();
       };
       img.onerror = falla;
       img.src = PRUEBA;
     };
   }
+})();
+
+</script>
+<script>
+/* ===== Navegacion: de 7 pestañas a 4 ====================================
+   Mapa y Matriz dejan de ser destinos propios y pasan a ser dos maneras de
+   ver lo que ya estabas viendo: el Mapa es una vista de Proyectos y la
+   Matriz es una vista de Obligaciones. Catalogos, que es configuracion y no
+   un lugar al que se va a trabajar, se mueve al engrane de la cabecera.
+   No se reescribe ninguna vista: solo se reordena como se llega a ellas.
+   Bloque independiente: borrarlo devuelve las 7 pestañas.
+   ====================================================================== */
+(function(){
+  "use strict";
+
+  var PESTANAS = [["tablero","Tablero"],["proyectos","Proyectos"],
+                  ["condicionantes","Obligaciones"],["documentos","Documentos"]];
+
+  /* cada pestaña y sus maneras de verse; la primera es la de siempre */
+  var SUB = {
+    proyectos:      [["lista","Lista"], ["mapa","Mapa"]],
+    condicionantes: [["lista","Lista"], ["matriz","Por segmento"]]
+  };
+  /* a que TAB interno corresponde cada vista secundaria */
+  var INTERNO = { "proyectos|mapa":"mapa", "condicionantes|matriz":"matriz" };
+
+  var VISTA = { proyectos:"lista", condicionantes:"lista" };
+
+  if(typeof TABS === "undefined" || typeof render !== "function"){
+    console.warn("nav: la pagina no tiene la forma esperada"); return;
+  }
+  TABS.length = 0;
+  PESTANAS.forEach(function(p){ TABS.push(p); });
+
+  /* --- estilos propios --- */
+  var st = document.createElement("style");
+  st.textContent = ".subvista{margin:0 0 14px}"
+    + ".mapside .subvista{margin:0 0 14px}"
+    + 'header .acts [data-tab="catalogos"]{padding:5px 10px;font-size:15px;line-height:1.1}';
+  document.head.appendChild(st);
+
+  /* --- el selector de vista --- */
+  function selector(){
+    var host = document.getElementById("view"); if(!host) return;
+    var previo = host.querySelector(".subvista"); if(previo) previo.remove();
+
+    var opciones = SUB[TAB];
+    if(!opciones) return;
+    if(TAB === "proyectos" && typeof SELTR !== "undefined" && SELTR) return; /* dentro de un tramite estorba */
+
+    var activa = VISTA[TAB] || "lista";
+    var caja = document.createElement("div");
+    caja.className = "subvista";
+    caja.innerHTML = '<div class="seg" role="group" aria-label="Manera de ver">'
+      + opciones.map(function(o){
+          return '<button data-vista="' + TAB + "|" + o[0] + '" aria-pressed="' + (activa === o[0]) + '">' + o[1] + "</button>";
+        }).join("")
+      + "</div>";
+
+    var lado = host.querySelector(".mapside");   /* en el mapa va dentro de la barra lateral */
+    if(lado) lado.insertBefore(caja, lado.firstChild);
+    else host.insertBefore(caja, host.firstChild);
+  }
+
+  /* --- el engrane de Catalogos --- */
+  function engrane(){
+    var acts = document.querySelector("header .acts"); if(!acts) return;
+    var g = acts.querySelector('[data-tab="catalogos"]');
+    if(!g){
+      g = document.createElement("button");
+      g.className = "btn";
+      g.setAttribute("data-tab", "catalogos");
+      g.setAttribute("aria-label", "Catalogos");
+      g.title = "Cat\u00e1logos y d\u00edas inh\u00e1biles";
+      g.textContent = "\u2699";
+      acts.insertBefore(g, acts.firstChild);
+    }
+    g.classList.toggle("pri", TAB === "catalogos" || TAB === "calendario");
+  }
+
+  /* --- render --- */
+  var _render = render;
+  render = function(){
+    /* cualquier camino viejo que apunte a Mapa o Matriz se traduce a la nueva forma */
+    if(TAB === "mapa"){   TAB = "proyectos";      VISTA.proyectos = "mapa";
+                          if(typeof SEL !== "undefined") SEL = null;
+                          if(typeof SELTR !== "undefined") SELTR = null; }
+    if(TAB === "matriz"){ TAB = "condicionantes"; VISTA.condicionantes = "matriz"; }
+
+    var logica = TAB;
+    var dentro = INTERNO[logica + "|" + (VISTA[logica] || "lista")];
+    if(dentro === "mapa" && typeof SELTR !== "undefined" && SELTR) dentro = null;
+    if(dentro) TAB = dentro;
+
+    var r = _render.apply(this, arguments);
+
+    TAB = logica;
+    try{ renderTabs(); selector(); engrane(); }catch(e){ console.warn("nav", e); }
+    return r;
+  };
+
+  /* --- clics --- */
+  /* en captura, antes del manejador de la pagina: al pulsar una pestaña se vuelve a su vista normal */
+  document.addEventListener("click", function(e){
+    var t = e.target.closest && e.target.closest("[data-tab]");
+    if(t && t.getAttribute("data-tab")){ VISTA.proyectos = "lista"; VISTA.condicionantes = "lista"; }
+  }, true);
+
+  document.addEventListener("click", function(e){
+    var t = e.target.closest && e.target.closest("[data-vista]");
+    if(!t) return;
+    var p = t.getAttribute("data-vista").split("|");
+    VISTA[p[0]] = p[1];
+    if(p[0] === "proyectos"){
+      /* si venias de un proyecto, el mapa se abre en ese proyecto */
+      if(p[1] === "mapa" && typeof SEL !== "undefined" && SEL){
+        if(typeof MAP_PR !== "undefined") MAP_PR = SEL;
+        if(typeof MAP_VISTA !== "undefined") MAP_VISTA = null;
+      }
+      if(typeof SEL !== "undefined") SEL = null;
+      if(typeof SELTR !== "undefined") SELTR = null;
+    }
+    TAB = p[0];
+    render();
+  });
+
+  try{ render(); }catch(e){ console.warn("nav: primer dibujado", e); }
 })();
 
 </script>
