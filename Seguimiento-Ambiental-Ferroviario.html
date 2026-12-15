@@ -2565,4 +2565,72 @@ RES = {
 })();
 
 </script>
+<script>
+/* ===== Mapa base ========================================================
+   CARTO (basemaps.cartocdn.com) dejo de ser gratuito: responde 200 con una
+   imagen gris que dice "API KEY REQUIRED", asi que la prueba de teselas la
+   daba por buena y el mapa se llenaba de ese aviso.
+   Aqui se cambia por el lienzo gris de Esri/ArcGIS Online, que no pide llave
+   y se parece al que habia: base + una capa encima con los nombres.
+   Bloque independiente: borrarlo devuelve el comportamiento anterior.
+   ====================================================================== */
+(function(){
+  "use strict";
+  var RAIZ = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_";
+  function url(dark, capa){ return RAIZ + (dark ? "Dark" : "Light") + "_Gray_" + capa + "/MapServer/tile/{z}/{y}/{x}"; }
+  var ATRIB  = "Teselas \u00a9 Esri \u00b7 HERE \u00b7 Garmin \u00b7 \u00a9 OpenStreetMap";
+  var PRUEBA = RAIZ + "Light_Gray_Base/MapServer/tile/6/27/14";
+
+  function opciones(o, esEtiqueta){
+    var r = {}, k;
+    for(k in o) if(Object.prototype.hasOwnProperty.call(o, k)) r[k] = o[k];
+    r.maxZoom       = (o && o.maxZoom) || 19;
+    r.maxNativeZoom = 16;  /* arriba de 16 Esri no tiene datos: Leaflet amplia la del 16 */
+    r.attribution   = esEtiqueta ? "" : ATRIB;
+    return r;
+  }
+
+  /* 1. toda peticion de teselas a CARTO se redirige a Esri */
+  if(window.L && typeof L.tileLayer === "function"){
+    var _tl = L.tileLayer;
+    var nuevo = function(u, o){
+      if(typeof u === "string" && u.indexOf("cartocdn.com") > -1){
+        var dark = u.indexOf("dark_all") > -1;
+        var base = _tl(url(dark, "Base"),      opciones(o, false));
+        var etiq = _tl(url(dark, "Reference"), opciones(o, true));
+        var _add = base.addTo;
+        base.addTo = function(m){
+          var x = _add.call(base, m);
+          try{ etiq.addTo(m); }catch(e){ console.warn("mapa: etiquetas", e); }
+          return x;
+        };
+        return base;
+      }
+      return _tl.apply(this, arguments);
+    };
+    for(var k in _tl) if(Object.prototype.hasOwnProperty.call(_tl, k)) nuevo[k] = _tl[k];
+    L.tileLayer = nuevo;
+  }
+
+  /* 2. la prueba previa tambien apuntaba a CARTO */
+  if(typeof probarTiles === "function"){
+    probarTiles = function(){
+      var n;
+      if(MAP_TILES !== null){
+        if(MAP_TILES === false){ n = document.getElementById("mapnota"); if(n) n.hidden = false; }
+        return;
+      }
+      var img = new Image();
+      function falla(){ MAP_TILES = false; var e = document.getElementById("mapnota"); if(e) e.hidden = false; }
+      img.onload  = function(){
+        if(img.naturalWidth > 0){ MAP_TILES = true; if(typeof TAB !== "undefined" && TAB === "mapa") render(); }
+        else falla();
+      };
+      img.onerror = falla;
+      img.src = PRUEBA;
+    };
+  }
+})();
+
+</script>
 </body></html>
