@@ -2477,7 +2477,10 @@ loadAll=async function(){ await _loadAll(); await cargarSegmentos(); };
   if(await cargarSegmentos()) render();
 })();
 
-window.__SEG={ESTADOS,SEG_SEED,AV_SEED,COND_SEED,segsDe,avanceDe,vMatriz};
+window.__SEG={ESTADOS,SEG_SEED,AV_SEED,COND_SEED,segsDe,avanceDe,vMatriz,trConSeg,
+  /* este modulo es una funcion cerrada: sin esto, nadie de afuera puede decirle
+     de que tramite quiere la matriz */
+  verTramite:()=>MAT_TR, ponTramite:v=>{MAT_TR=v;}};
 render();
 })();
 </script>
@@ -2647,59 +2650,152 @@ RES = {
 
 </script>
 <script>
-/* ===== Navegacion: de 7 pestañas a 5 ====================================
-   El Mapa se queda como pestaña propia: ver la trazabilidad en el territorio
-   es una manera de trabajar, no un detalle de la lista de proyectos.
-   La Matriz si deja de ser un destino y pasa a ser una vista de Obligaciones,
-   y Catalogos, que es configuracion y no un lugar al que se va a trabajar, se
-   mueve al engrane de la cabecera.
-   No se reescribe ninguna vista: solo se reordena como se llega a ellas.
+/* ===== Navegacion: todo cuelga del proyecto ==============================
+   Dos pestañas: Proyectos y Mapa. El Tablero se va, porque quien entra no
+   busca "lo ultimo que paso" en un proyecto cualquiera: busca algo concreto
+   de un proyecto concreto. La alarma no se pierde, sigue en la franja de
+   color de cada renglon de la cartera y en el estado de cada obligacion.
+   Obligaciones y Documentos dejan de ser listas globales y pasan a ser
+   secciones DENTRO del proyecto, que es donde ya vivian: al abrir un
+   proyecto se elige que se quiere ver en vez de recorrer una pagina larga.
+   Las dos listas globales siguen existiendo a un clic desde la cartera,
+   para cuando se busca un oficio y no se sabe de que expediente es.
+   No se reescribe ninguna vista: se reagrupa lo que vProyecto ya dibuja.
    Bloque independiente: borrarlo devuelve las 7 pestañas.
    ====================================================================== */
 (function(){
   "use strict";
 
-  var PESTANAS = [["tablero","Tablero"],["proyectos","Proyectos"],["mapa","Mapa"],
-                  ["condicionantes","Obligaciones"],["documentos","Documentos"]];
+  var PESTANAS  = [["proyectos","Proyectos"], ["mapa","Mapa"]];
+  var SECCIONES = [["resumen","Resumen"], ["tramites","Tr\u00e1mites"],
+                   ["obligaciones","Obligaciones"], ["documentos","Documentos"]];
 
-  /* cada pestaña y sus maneras de verse; la primera es la de siempre */
-  var SUB = {
-    condicionantes: [["lista","Lista"], ["matriz","Por segmento"]]
-  };
-  /* a que TAB interno corresponde cada vista secundaria */
-  var INTERNO = { "condicionantes|matriz":"matriz" };
-
-  var VISTA = { condicionantes:"lista" };
+  var SEC = "resumen";   /* seccion abierta dentro de un proyecto */
+  var OBV = "lista";     /* dentro de Obligaciones: lista | matriz */
 
   if(typeof TABS === "undefined" || typeof render !== "function"){
     console.warn("nav: la pagina no tiene la forma esperada"); return;
   }
   TABS.length = 0;
   PESTANAS.forEach(function(p){ TABS.push(p); });
+  if(TAB === "tablero") TAB = "proyectos";
 
   /* --- estilos propios --- */
   var st = document.createElement("style");
-  st.textContent = ".subvista{margin:0 0 14px}"
+  st.textContent =
+      ".subvista{margin:0 0 16px}"
+    + ".subvista .seg button{white-space:nowrap}"
+    + ".subvista .seg button .n{opacity:.55;font-variant-numeric:tabular-nums;margin-left:5px}"
+    + ".volver{margin:0 0 14px;display:flex;gap:8px;flex-wrap:wrap}"
     + 'header .acts [data-tab="catalogos"]{padding:5px 10px;font-size:15px;line-height:1.1}';
   document.head.appendChild(st);
 
-  /* --- el selector de vista --- */
-  function selector(){
+  function seg(attr, opciones, activa){
+    return '<div class="seg" role="group">' + opciones.map(function(o){
+      return '<button ' + attr + '="' + o[0] + '" aria-pressed="' + (activa === o[0]) + '">' + o[1] + "</button>";
+    }).join("") + "</div>";
+  }
+  function num(n){ return '<span class="n">' + n + "</span>"; }
+
+  /* --- cuantas cosas hay en cada seccion del proyecto --- */
+  function cuentas(pid){
+    var trs = DATA.tramites.filter(function(t){ return t.proyecto_id === pid; });
+    var cds = DATA.condicionantes.filter(function(c){
+      return trs.some(function(t){ return t.id === c.tramite_id; }); });
+    var dcs = (typeof docsVivos === "function" ? docsVivos() : []).filter(function(d){
+      return d.proyecto_id === pid; });
+    return { tramites:trs.length, obligaciones:cds.length, documentos:dcs.length };
+  }
+
+  /* --- la matriz, limitada a los tramites de este proyecto --- */
+  function matrizDe(pid){
+    var segs = DATA.segmentos || [];
+    var trs = DATA.tramites.filter(function(t){
+      return t.proyecto_id === pid && segs.some(function(s){ return s.tramite_id === t.id; }); });
+    if(!trs.length) return '<div class="panel"><div class="empty" style="padding:44px">'
+      + "Este proyecto todav\u00eda no tiene segmentos de obra. La matriz cruza cada obligaci\u00f3n "
+      + "contra cada segmento, as\u00ed que primero hay que dar de alta los segmentos del tr\u00e1mite."
+      + "</div></div>";
+    var m = window.__SEG;
+    if(!m || typeof m.vMatriz !== "function"){
+      console.warn("nav: el modulo de segmentos no esta disponible"); return "";
+    }
+    var actual = m.verTramite();
+    if(!actual || !trs.some(function(t){ return t.id === actual; })) m.ponTramite(trs[0].id);
+    return m.vMatriz();
+  }
+  /* el selector de tramite de la matriz solo debe ofrecer los de este proyecto */
+  function podar(cont, pid){
+    var h1 = cont.querySelector("h1"); if(h1) h1.remove();
+    var s = cont.querySelector("#matTr"); if(!s) return;
+    [].slice.call(s.options).forEach(function(o){
+      var t = byId(DATA.tramites, o.value);
+      if(!t || t.proyecto_id !== pid) o.remove();
+    });
+    if(s.options.length < 2) s.style.display = "none";
+  }
+
+  /* --- parte la ficha del proyecto en secciones --- */
+  function secciones(){
+    if(TAB !== "proyectos" || !SEL || SELTR) return;
     var host = document.getElementById("view"); if(!host) return;
-    var previo = host.querySelector(".subvista"); if(previo) previo.remove();
 
-    var opciones = SUB[TAB];
-    if(!opciones) return;
+    var hijos = [].slice.call(host.children);
+    var cab = [], g = {resumen:[], tramites:[], obligaciones:[], documentos:[]}, k = null;
+    hijos.forEach(function(n){
+      var esPanel = n.classList && n.classList.contains("panel");
+      if(k === null && !esPanel && n.tagName !== "H2"){ cab.push(n); return; }
+      if(n.tagName === "H2"){
+        var t = (n.textContent || "").toLowerCase();
+        k = t.indexOf("mite") > -1       ? "tramites"
+          : t.indexOf("obligaci") > -1   ? "obligaciones"
+          : t.indexOf("documento") > -1  ? "documentos"
+          : "resumen";                               /* Ubicacion vive en el resumen */
+      } else if(k === null) k = "resumen";           /* la ficha, antes del primer h2 */
+      g[k].push(n);
+    });
+    if(!cab.length) return;
 
-    var activa = VISTA[TAB] || "lista";
-    var caja = document.createElement("div");
-    caja.className = "subvista";
-    caja.innerHTML = '<div class="seg" role="group" aria-label="Manera de ver">'
-      + opciones.map(function(o){
-          return '<button data-vista="' + TAB + "|" + o[0] + '" aria-pressed="' + (activa === o[0]) + '">' + o[1] + "</button>";
-        }).join("")
-      + "</div>";
+    var c = cuentas(SEL);
+    var caja = document.createElement("div"); caja.className = "subvista";
+    caja.innerHTML = seg("data-sec", SECCIONES.map(function(s){
+      return [s[0], s[1] + (c[s[0]] === undefined ? "" : num(c[s[0]]))];
+    }), SEC);
+    cab[cab.length - 1].insertAdjacentElement("afterend", caja);
 
+    Object.keys(g).forEach(function(key){
+      g[key].forEach(function(n){ n.style.display = (key === SEC ? "" : "none"); });
+    });
+
+    if(SEC === "obligaciones"){
+      var sub = document.createElement("div"); sub.className = "subvista";
+      sub.innerHTML = seg("data-ob", [["lista","Lista"], ["matriz","Por segmento"]], OBV);
+      caja.insertAdjacentElement("afterend", sub);
+      if(OBV === "matriz"){
+        g.obligaciones.forEach(function(n){ n.style.display = "none"; });
+        var cont = document.createElement("div");
+        cont.innerHTML = matrizDe(SEL);
+        podar(cont, SEL);
+        host.appendChild(cont);
+      }
+    }
+  }
+
+  /* --- las dos listas globales, a un clic desde la cartera --- */
+  function globales(){
+    if(TAB !== "proyectos" || SEL || SELTR) return;
+    var host = document.getElementById("view"); if(!host) return;
+    var ancla = host.querySelector("p.sub") || host.querySelector("h1"); if(!ancla) return;
+    var caja = document.createElement("div"); caja.className = "volver";
+    caja.innerHTML = '<button class="btn sm" data-tab="condicionantes">Todas las obligaciones</button>'
+                   + '<button class="btn sm" data-tab="documentos">Todos los documentos</button>';
+    ancla.insertAdjacentElement("afterend", caja);
+  }
+  function volver(){
+    if(TAB !== "condicionantes" && TAB !== "documentos") return;
+    var host = document.getElementById("view"); if(!host) return;
+    var caja = document.createElement("div"); caja.className = "volver";
+    caja.innerHTML = '<button class="btn" data-tab="proyectos">&larr; Proyectos</button>';
     host.insertBefore(caja, host.firstChild);
   }
 
@@ -2722,38 +2818,28 @@ RES = {
   /* --- render --- */
   var _render = render;
   render = function(){
-    /* el camino viejo que apuntaba a la Matriz se traduce a la nueva forma */
-    if(TAB === "matriz"){ TAB = "condicionantes"; VISTA.condicionantes = "matriz"; }
-
-    var logica = TAB;
-    var dentro = INTERNO[logica + "|" + (VISTA[logica] || "lista")];
-    if(dentro) TAB = dentro;
-
+    if(TAB === "tablero" || TAB === "matriz") TAB = "proyectos";   /* caminos viejos */
     var r = _render.apply(this, arguments);
-
-    TAB = logica;
-    try{ renderTabs(); selector(); engrane(); }catch(e){ console.warn("nav", e); }
+    try{ secciones(); globales(); volver(); engrane(); }catch(e){ console.warn("nav", e); }
     return r;
   };
 
   /* --- clics --- */
-  /* en captura, antes del manejador de la pagina: al pulsar una pestaña se vuelve a su vista normal */
+  /* en captura, antes del manejador de la pagina: moverse de lugar abre el resumen */
   document.addEventListener("click", function(e){
-    var t = e.target.closest && e.target.closest("[data-tab]");
-    if(t && t.getAttribute("data-tab")){ VISTA.condicionantes = "lista"; }
+    var t = e.target.closest && e.target.closest("[data-tab],[data-open],[data-goto],[data-back],[data-back-pr]");
+    if(t){ SEC = "resumen"; OBV = "lista"; }
   }, true);
 
   document.addEventListener("click", function(e){
-    var t = e.target.closest && e.target.closest("[data-vista]");
-    if(!t) return;
-    var p = t.getAttribute("data-vista").split("|");
-    VISTA[p[0]] = p[1];
-    TAB = p[0];
-    render();
+    if(!e.target.closest) return;
+    var s = e.target.closest("[data-sec]");
+    if(s){ SEC = s.getAttribute("data-sec"); render(); window.scrollTo(0,0); return; }
+    var o = e.target.closest("[data-ob]");
+    if(o){ OBV = o.getAttribute("data-ob"); render(); return; }
   });
 
   try{ render(); }catch(e){ console.warn("nav: primer dibujado", e); }
 })();
-
 </script>
 </body></html>
