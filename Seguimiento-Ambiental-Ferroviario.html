@@ -2647,29 +2647,29 @@ RES = {
 
 </script>
 <script>
-/* ===== Navegacion: de 7 pestañas a 4 ====================================
-   Mapa y Matriz dejan de ser destinos propios y pasan a ser dos maneras de
-   ver lo que ya estabas viendo: el Mapa es una vista de Proyectos y la
-   Matriz es una vista de Obligaciones. Catalogos, que es configuracion y no
-   un lugar al que se va a trabajar, se mueve al engrane de la cabecera.
+/* ===== Navegacion: de 7 pestañas a 5 ====================================
+   El Mapa se queda como pestaña propia: ver la trazabilidad en el territorio
+   es una manera de trabajar, no un detalle de la lista de proyectos.
+   La Matriz si deja de ser un destino y pasa a ser una vista de Obligaciones,
+   y Catalogos, que es configuracion y no un lugar al que se va a trabajar, se
+   mueve al engrane de la cabecera.
    No se reescribe ninguna vista: solo se reordena como se llega a ellas.
    Bloque independiente: borrarlo devuelve las 7 pestañas.
    ====================================================================== */
 (function(){
   "use strict";
 
-  var PESTANAS = [["tablero","Tablero"],["proyectos","Proyectos"],
+  var PESTANAS = [["tablero","Tablero"],["proyectos","Proyectos"],["mapa","Mapa"],
                   ["condicionantes","Obligaciones"],["documentos","Documentos"]];
 
   /* cada pestaña y sus maneras de verse; la primera es la de siempre */
   var SUB = {
-    proyectos:      [["lista","Lista"], ["mapa","Mapa"]],
     condicionantes: [["lista","Lista"], ["matriz","Por segmento"]]
   };
   /* a que TAB interno corresponde cada vista secundaria */
-  var INTERNO = { "proyectos|mapa":"mapa", "condicionantes|matriz":"matriz" };
+  var INTERNO = { "condicionantes|matriz":"matriz" };
 
-  var VISTA = { proyectos:"lista", condicionantes:"lista" };
+  var VISTA = { condicionantes:"lista" };
 
   if(typeof TABS === "undefined" || typeof render !== "function"){
     console.warn("nav: la pagina no tiene la forma esperada"); return;
@@ -2680,7 +2680,6 @@ RES = {
   /* --- estilos propios --- */
   var st = document.createElement("style");
   st.textContent = ".subvista{margin:0 0 14px}"
-    + ".mapside .subvista{margin:0 0 14px}"
     + 'header .acts [data-tab="catalogos"]{padding:5px 10px;font-size:15px;line-height:1.1}';
   document.head.appendChild(st);
 
@@ -2691,7 +2690,6 @@ RES = {
 
     var opciones = SUB[TAB];
     if(!opciones) return;
-    if(TAB === "proyectos" && typeof SELTR !== "undefined" && SELTR) return; /* dentro de un tramite estorba */
 
     var activa = VISTA[TAB] || "lista";
     var caja = document.createElement("div");
@@ -2702,9 +2700,7 @@ RES = {
         }).join("")
       + "</div>";
 
-    var lado = host.querySelector(".mapside");   /* en el mapa va dentro de la barra lateral */
-    if(lado) lado.insertBefore(caja, lado.firstChild);
-    else host.insertBefore(caja, host.firstChild);
+    host.insertBefore(caja, host.firstChild);
   }
 
   /* --- el engrane de Catalogos --- */
@@ -2726,15 +2722,11 @@ RES = {
   /* --- render --- */
   var _render = render;
   render = function(){
-    /* cualquier camino viejo que apunte a Mapa o Matriz se traduce a la nueva forma */
-    if(TAB === "mapa"){   TAB = "proyectos";      VISTA.proyectos = "mapa";
-                          if(typeof SEL !== "undefined") SEL = null;
-                          if(typeof SELTR !== "undefined") SELTR = null; }
+    /* el camino viejo que apuntaba a la Matriz se traduce a la nueva forma */
     if(TAB === "matriz"){ TAB = "condicionantes"; VISTA.condicionantes = "matriz"; }
 
     var logica = TAB;
     var dentro = INTERNO[logica + "|" + (VISTA[logica] || "lista")];
-    if(dentro === "mapa" && typeof SELTR !== "undefined" && SELTR) dentro = null;
     if(dentro) TAB = dentro;
 
     var r = _render.apply(this, arguments);
@@ -2748,7 +2740,7 @@ RES = {
   /* en captura, antes del manejador de la pagina: al pulsar una pestaña se vuelve a su vista normal */
   document.addEventListener("click", function(e){
     var t = e.target.closest && e.target.closest("[data-tab]");
-    if(t && t.getAttribute("data-tab")){ VISTA.proyectos = "lista"; VISTA.condicionantes = "lista"; }
+    if(t && t.getAttribute("data-tab")){ VISTA.condicionantes = "lista"; }
   }, true);
 
   document.addEventListener("click", function(e){
@@ -2756,15 +2748,6 @@ RES = {
     if(!t) return;
     var p = t.getAttribute("data-vista").split("|");
     VISTA[p[0]] = p[1];
-    if(p[0] === "proyectos"){
-      /* si venias de un proyecto, el mapa se abre en ese proyecto */
-      if(p[1] === "mapa" && typeof SEL !== "undefined" && SEL){
-        if(typeof MAP_PR !== "undefined") MAP_PR = SEL;
-        if(typeof MAP_VISTA !== "undefined") MAP_VISTA = null;
-      }
-      if(typeof SEL !== "undefined") SEL = null;
-      if(typeof SELTR !== "undefined") SELTR = null;
-    }
     TAB = p[0];
     render();
   });
