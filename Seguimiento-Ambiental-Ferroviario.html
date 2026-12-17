@@ -2842,4 +2842,152 @@ RES = {
   try{ render(); }catch(e){ console.warn("nav: primer dibujado", e); }
 })();
 </script>
+<script>
+/* ===== Expediente de AIFA - Pachuca en Drive ==============================
+   La carpeta que comparte abernal.attrapi guarda, una por una, la evidencia
+   de las obligaciones del resolutivo SRA/DGIRA/DG-01711-25. Este bloque hace
+   dos cosas:
+
+   1. Liga cada obligacion con su carpeta, para abrir el expediente desde la
+      obligacion misma en vez de buscarlo a mano en Drive.
+
+   2. Registra como entregadas las cuatro obligaciones de una sola vez que la
+      DGIRA ya valido por oficio. Antes la plataforma las marcaba "vencida
+      hace 532 d" siendo que estaban ingresadas y resueltas: esa alarma era
+      falsa y tapaba las que si importan.
+
+   Las entregas se registran SIN fecha. Los acuses estan en Drive, pero su
+   fecha no se puede leer del nombre del archivo, y ponerle una inventada
+   seria peor que dejarla en blanco: la nota de cada entrega dice que falta
+   confirmarla. Se siembran una sola vez (marca en la coleccion "semillas"),
+   asi que si se anula una entrega no vuelve a aparecer sola.
+
+   Los informes del Termino NOVENO y los avisos del DECIMO quedan solo
+   ligados, sin registrar: son obligaciones que se repiten y cada entrega
+   corre la siguiente fecha, asi que el numero exacto lo tiene que confirmar
+   quien lleva el expediente.
+   ======================================================================== */
+(function(){
+  "use strict";
+
+  var DRIVE = "https://drive.google.com/drive/folders/";
+
+  /* obligacion -> carpetas de evidencia */
+  var EXP = {
+    "c-aifa-01": [["TER 2 \u00b7 Ampliaci\u00f3n de plazo", "13GUgKxWH8iXnLlyRjygbqUOtaVbZeGVW"]],
+    "c-aifa-03": [["SET 1", "1ecJdO_hWPOhXkmCc0Lha07hSPNsdJZxR"],
+                  ["SET 2", "1czxVus7sAhIWtUoEi2OOjl-NyF_dA_6p"]],
+    "c-aifa-04": [["Manejo Integral de Residuos", "1ZMbqXRkjVAZw-wBB-FQwSb1Gc5Q2Zbyr"]],
+    "c-aifa-05": [["COND. 2 \u00b7 ETE y p\u00f3liza", "1t5VUIGJzmAFqzRzhsMAJQ58D8Kn-hpIz"]],
+    "c-aifa-06": [["COND. 3 \u00b7 Fauna", "1528JujUS01Hnt-An0-42heMUebJvo-qH"]],
+    "c-aifa-07": [["COND. 4 \u00b7 Flora", "1rSwtlH4xsZuWatbfqMlc764nNI76kef-"]],
+    "c-aifa-08": [["COND. 5 \u00b7 PVA", "1LR_qLDvMUvNPX51lvvyTz43G1pDX6_xJ"]],
+    "c-aifa-10": [["COND. 7 \u00b7 Compensaci\u00f3n h\u00eddrica", "1rwYbDNj2ssqWeMwnSAzBlIMKxfXMyF4T"]],
+    "c-aifa-12": [["TER 9 \u00b7 Informes", "1bBrWHlSDR-SlcGChE48cqTuK5h1c1OvR"]],
+    "c-aifa-13": [["TER 9 \u00b7 Informes", "1bBrWHlSDR-SlcGChE48cqTuK5h1c1OvR"]],
+    "c-aifa-14": [["TER 10 \u00b7 Avisos", "14l_LrGTTQ0kU3Qn4fkeceqLmiv87iZ74"]],
+    "c-aifa-15": [["TER 10 \u00b7 Avisos", "14l_LrGTTQ0kU3Qn4fkeceqLmiv87iZ74"]]
+  };
+
+  /* lo que la DGIRA ya tiene por resuelto, obligacion por obligacion */
+  var ENTREGAS = [
+    { id:"cu-aifa-ete", cond:"c-aifa-05", folio:"3.7.11.0.4.1.-0013/25",
+      notas:"ETE AIFA-PACH y p\u00f3liza RCGE-567-07 en la carpeta COND. 2 de Drive, con el 1er ingreso 3.7-0565-2025 y el 2\u00ba ingreso. "
+          + "La DGIRA valid\u00f3 el ETE con SRA/DGIRA/DG-04978-26. Falta confirmar la fecha del acuse." },
+    { id:"cu-aifa-fauna", cond:"c-aifa-06", folio:"3.7.-0584/2025",
+      notas:"Programa de ahuyentamiento, rescate y reubicaci\u00f3n de fauna con sus anexos en la carpeta COND. 3 de Drive. "
+          + "Observaciones de la DGIRA en SRA/DGIRA/DG-06340-25, desahogadas con el 2\u00ba ingreso 3.7.11.0.4.1.-0013/2025, "
+          + "y validaci\u00f3n en SRA/DGIRA/DG-00004-26. Falta confirmar la fecha del acuse." },
+    { id:"cu-aifa-flora", cond:"c-aifa-07", folio:"3.7.-0584/2025",
+      notas:"Programa de rescate y reubicaci\u00f3n de flora en la carpeta COND. 4 de Drive. "
+          + "Validado por la DGIRA con SRA/DGIRA/DG-06340-25. Falta confirmar la fecha del acuse." },
+    { id:"cu-aifa-pva", cond:"c-aifa-08", folio:"3.7.-0584/2025",
+      notas:"Programa de Vigilancia Ambiental actualizado en la carpeta COND. 5 de Drive. "
+          + "Respuesta de la DGIRA en SRA/DGIRA/DG-06340-25. Falta confirmar la fecha del acuse." }
+  ];
+
+  var MARCA = "aifa-expediente-drive";
+
+  /* --- el enlace al expediente --- */
+  function enlaces(cid){
+    var cs = EXP[cid]; if(!cs) return null;
+    var caja = document.createElement("span");
+    caja.setAttribute("data-exp", "1");
+    caja.style.cssText = "display:inline-flex;gap:6px";
+    cs.forEach(function(c){
+      var a = document.createElement("a");
+      a.className = "btn sm";
+      a.href = DRIVE + c[1];
+      a.target = "_blank"; a.rel = "noopener";
+      a.textContent = "Expediente";
+      a.title = "Abre en Drive la carpeta " + c[0];
+      if(cs.length > 1) a.textContent = c[0].split(" ")[0] + " " + c[0].split(" ")[1];
+      caja.appendChild(a);
+    });
+    return caja;
+  }
+
+  function pintar(){
+    var botones = document.querySelectorAll("[data-edit-cond]");
+    [].slice.call(botones).forEach(function(b){
+      var fila = b.closest(".row-actions"); if(!fila) return;
+      if(fila.querySelector("[data-exp]")) return;
+      var el = enlaces(b.getAttribute("data-edit-cond"));
+      if(el) fila.insertBefore(el, fila.firstChild);
+    });
+  }
+
+  /* --- siembra de las entregas ya validadas --- */
+  function espera(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+  async function escribir(){
+    for(var i = 0; i < 80 && !db; i++) await espera(50);
+    if(!db) return false;
+    var marca = await db.collection("semillas").doc(MARCA).get();
+    if(marca.exists) return true;
+    for(var j = 0; j < ENTREGAS.length; j++){
+      var e = ENTREGAS[j];
+      var y = await db.collection("cumplimientos").doc(e.id).get();
+      if(!y.exists) await db.collection("cumplimientos").doc(e.id).set({
+        cond_id: e.cond, fecha_entrega: "", destinatarios: ["DGIRA"],
+        folio: e.folio, doc_id: "", notas: e.notas });
+    }
+    await db.collection("semillas").doc(MARCA).set({ puesta: new Date().toISOString() });
+    return true;
+  }
+
+  /* El arranque de la pagina carga los cumplimientos por su cuenta y puede
+     terminar despues que esto, dejando en memoria una lista sin las entregas
+     recien escritas. Por eso se vuelve a leer dos veces, no una. */
+  async function aplicar(){
+    if(!db) return false;
+    var cu = await db.collection("cumplimientos").get();
+    var lista = cu.docs.map(function(d){ var o = d.data(); o.id = d.id; return o; });
+    var cambio = lista.length !== (DATA.cumplimientos || []).length;
+    DATA.cumplimientos = lista;
+    return cambio;
+  }
+
+  async function sembrar(){
+    try{
+      if(!await escribir()) return false;
+      await espera(300);  await aplicar();
+      render();
+      await espera(1500); if(await aplicar()) render();
+      return true;
+    }catch(err){ console.warn("aifa: no se pudo sembrar el expediente", err); return false; }
+  }
+
+  if(typeof render !== "function"){ console.warn("aifa: sin render"); return; }
+  var _render = render;
+  render = function(){
+    var r = _render.apply(this, arguments);
+    try{ pintar(); }catch(e){ console.warn("aifa", e); }
+    return r;
+  };
+
+  (async function(){ await sembrar(); })();
+  try{ pintar(); }catch(e){}
+})();
+</script>
 </body></html>

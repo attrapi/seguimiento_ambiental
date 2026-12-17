@@ -80,3 +80,41 @@ raíz (resoluciones y validaciones de la DGIRA)
 en "Compartidos conmigo" de la misma cuenta (`delagarzadgc@gmail.com`). Se leyó
 por Chrome con `https://drive.google.com/embeddedfolderview?id=<ID>#list`,
 que devuelve HTML plano y permite recorrer el árbol con fetch del mismo origen.
+
+## Identificadores de carpeta (leídos el 16-dic-2026)
+
+Los usa el bloque "Expediente de AIFA - Pachuca en Drive" del HTML para ligar
+cada obligación con su carpeta.
+
+| Carpeta | Obligación | ID |
+|---|---|---|
+| COND. 2 · ETE y póliza | c-aifa-05 (OCTAVO 2) | 1t5VUIGJzmAFqzRzhsMAJQ58D8Kn-hpIz |
+| COND. 3 · Fauna | c-aifa-06 (OCTAVO 3) | 1528JujUS01Hnt-An0-42heMUebJvo-qH |
+| COND. 4 · Flora | c-aifa-07 (OCTAVO 4) | 1rSwtlH4xsZuWatbfqMlc764nNI76kef- |
+| COND. 5 · PVA | c-aifa-08 (OCTAVO 5) | 1LR_qLDvMUvNPX51lvvyTz43G1pDX6_xJ |
+| COND. 7 · Compensación hídrica | c-aifa-10 (OCTAVO 7) | 1rwYbDNj2ssqWeMwnSAzBlIMKxfXMyF4T |
+| Manejo Integral de Residuos | c-aifa-04 (OCTAVO 1) | 1ZMbqXRkjVAZw-wBB-FQwSb1Gc5Q2Zbyr |
+| SET 1 | c-aifa-03 (SÉPTIMO) | 1ecJdO_hWPOhXkmCc0Lha07hSPNsdJZxR |
+| SET 2 | c-aifa-03 (SÉPTIMO) | 1czxVus7sAhIWtUoEi2OOjl-NyF_dA_6p |
+| TER 2 · Ampliación de plazo | c-aifa-01 (SEGUNDO) | 13GUgKxWH8iXnLlyRjygbqUOtaVbZeGVW |
+| TER 9 · Informes | c-aifa-12 y c-aifa-13 (NOVENO) | 1bBrWHlSDR-SlcGChE48cqTuK5h1c1OvR |
+| TER 9 / 1 Mensual | — | 14znQUm-pQL-jc075W0bJbYeK0K0CSrrU |
+| TER 9 / 1 Semestral | — | 11BxpbHbKNnyTFaedp3Fn7B62fcIFD5Up |
+| TER 9 / 2o SEMESTRAL | — | 1pz0hh2nGrPsS-HFRl-Q7aSdQUY5ZAl8E |
+| TER 10 · Avisos | c-aifa-14 y c-aifa-15 (DÉCIMO) | 14l_LrGTTQ0kU3Qn4fkeceqLmiv87iZ74 |
+
+## Entregas registradas en la plataforma
+
+Cuatro, las de una sola vez que la DGIRA ya validó por oficio. Van **sin fecha
+de acuse**: Drive no la expone y no se inventa. La nota de cada una lo dice.
+
+| Obligación | Folio de ingreso | Validación de la DGIRA |
+|---|---|---|
+| OCTAVO 2 · ETE y garantía | 3.7.11.0.4.1.-0013/25 | SRA/DGIRA/DG-04978-26 |
+| OCTAVO 3 · Fauna | 3.7.-0584/2025 | SRA/DGIRA/DG-00004-26 |
+| OCTAVO 4 · Flora | 3.7.-0584/2025 | SRA/DGIRA/DG-06340-25 |
+| OCTAVO 5 · PVA | 3.7.-0584/2025 | SRA/DGIRA/DG-06340-25 |
+
+Los informes del NOVENO y los avisos del DÉCIMO quedaron **solo ligados**: se
+repiten, y cada entrega corre la siguiente fecha, así que el número exacto lo
+tiene que confirmar quien lleva el expediente.
